@@ -16,7 +16,9 @@ final class SpaceWindowTracker {
     ]
 
     /// Captures all Spaces (for the main/active display first) and the aggregated apps in each Space.
-    func captureSnapshot() -> [SpaceItem] {
+    /// When `includeMinimized` is false (default), only visible on-space windows are included.
+    /// When true, minimized and hidden (`Cmd+H`) app windows belonging to each Space are also included.
+    func captureSnapshot(includeMinimized: Bool = false) -> [SpaceItem] {
         guard skyLight.isAvailable, let cid = skyLight.mainConnectionID() else {
             return []
         }
@@ -35,7 +37,7 @@ final class SpaceWindowTracker {
         var rawSpaces: [RawSpace] = []
         var desktopCounter = 0
 
-        // For v0.1, focus on the first (primary) display; if multiple displays exist, include primary
+        // For v0.1, focus on the first (primary) display
         if let primaryDisplay = displays.first {
             let currentDict = primaryDisplay["Current Space"] as? [String: Any]
             let currentID = (currentDict?["id64"] as? Int) ?? (currentDict?["ManagedSpaceID"] as? Int) ?? -1
@@ -57,13 +59,15 @@ final class SpaceWindowTracker {
             }
         }
 
-        // Build per-space visible (non-minimized) window ID sets directly from SkyLight
+        // Build per-space visible (non-minimized) window ID sets when filtering minimized windows out
         var visibleWindowsBySpace: [Int: Set<Int>] = [:]
         var allVisibleWindowIDs: Set<Int> = []
-        for sp in rawSpaces {
-            let wids = skyLight.copyVisibleWindowIDs(cid: cid, spaceID: sp.id)
-            visibleWindowsBySpace[sp.id] = wids
-            allVisibleWindowIDs.formUnion(wids)
+        if !includeMinimized {
+            for sp in rawSpaces {
+                let wids = skyLight.copyVisibleWindowIDs(cid: cid, spaceID: sp.id)
+                visibleWindowsBySpace[sp.id] = wids
+                allVisibleWindowIDs.formUnion(wids)
+            }
         }
 
         // Collect regular app windows metadata via CGWindowList
@@ -90,9 +94,12 @@ final class SpaceWindowTracker {
             guard layer == 0 else { continue }
 
             guard let wid = win[kCGWindowNumber as String] as? Int,
-                  allVisibleWindowIDs.contains(wid),
                   let pid = win[kCGWindowOwnerPID as String] as? pid_t,
                   let owner = win[kCGWindowOwnerName as String] as? String else {
+                continue
+            }
+
+            if !includeMinimized && !allVisibleWindowIDs.contains(wid) {
                 continue
             }
 
@@ -101,7 +108,10 @@ final class SpaceWindowTracker {
             if let bounds = win[kCGWindowBounds as String] as? [String: Any],
                let w = bounds["Width"] as? Double,
                let h = bounds["Height"] as? Double {
-                if w < 50 || h < 50 { continue }
+                // Filter tiny helper strips (e.g. Chrome's off-screen 415x84 helper)
+                let minW: Double = includeMinimized ? 200 : 50
+                let minH: Double = includeMinimized ? 120 : 50
+                if w < minW || h < minH { continue }
             }
 
             if let alpha = win[kCGWindowAlpha as String] as? Double, alpha <= 0.01 {
@@ -119,9 +129,12 @@ final class SpaceWindowTracker {
                 runningApp = fetched
             }
 
-            // Skip menu bar / background-only daemons and hidden apps (Cmd+H)
+            // Skip menu bar / background-only daemons; skip hidden apps (Cmd+H) in visible-only mode
             if let app = runningApp {
-                if app.activationPolicy != .regular || app.isHidden {
+                if app.activationPolicy != .regular {
+                    continue
+                }
+                if !includeMinimized && app.isHidden {
                     continue
                 }
             }
@@ -130,9 +143,17 @@ final class SpaceWindowTracker {
             let appName = runningApp?.localizedName ?? owner
             let appIcon = runningApp?.icon ?? NSWorkspace.shared.icon(for: .applicationBundle)
 
-            for sp in rawSpaces {
-                guard visibleWindowsBySpace[sp.id]?.contains(wid) == true else { continue }
-                var dict = spaceAppMap[sp.id] ?? [:]
+            let targetSpaceIDs: [Int]
+            if includeMinimized {
+                targetSpaceIDs = skyLight.copySpacesForWindow(cid: cid, windowID: wid)
+            } else {
+                targetSpaceIDs = rawSpaces.compactMap { sp in
+                    visibleWindowsBySpace[sp.id]?.contains(wid) == true ? sp.id : nil
+                }
+            }
+
+            for sid in targetSpaceIDs {
+                var dict = spaceAppMap[sid] ?? [:]
                 if var existing = dict[appKey] {
                     existing.count += 1
                     dict[appKey] = existing
@@ -140,7 +161,7 @@ final class SpaceWindowTracker {
                     orderCounter += 1
                     dict[appKey] = AppAcc(name: appName, icon: appIcon, count: 1, order: orderCounter)
                 }
-                spaceAppMap[sp.id] = dict
+                spaceAppMap[sid] = dict
             }
         }
 

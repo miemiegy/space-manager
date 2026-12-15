@@ -13,11 +13,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var toggleMenuItem: NSMenuItem?
     private var previewMenuItem: NSMenuItem?
     private var positionMenuItem: NSMenuItem?
+    private var minimizedMenuItem: NSMenuItem?
 
     private let positionDefaultsKey = "overlayPosition"
+    private let includeMinimizedDefaultsKey = "includeMinimizedWindows"
+    private var includeMinimizedWindows = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+
+        includeMinimizedWindows = UserDefaults.standard.bool(forKey: includeMinimizedDefaultsKey)
 
         let controller = OverlayPanelController()
         if let saved = UserDefaults.standard.string(forKey: positionDefaultsKey),
@@ -30,11 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusBar()
 
         // Warm up snapshot cache so Mission Control entry renders with 0ms delay
-        cachedSnapshot = tracker.captureSnapshot()
+        cachedSnapshot = tracker.captureSnapshot(includeMinimized: includeMinimizedWindows)
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             guard let self, self.isEnabled else { return }
+            let includeMin = self.includeMinimizedWindows
             DispatchQueue.global(qos: .utility).async {
-                let fresh = self.tracker.captureSnapshot()
+                let fresh = self.tracker.captureSnapshot(includeMinimized: includeMin)
                 DispatchQueue.main.async {
                     self.cachedSnapshot = fresh
                 }
@@ -46,11 +52,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if inMissionControl {
                 self.isManualPreview = false
                 self.previewMenuItem?.title = "手动预览悬浮条"
+                let includeMin = self.includeMinimizedWindows
                 // Show immediately with cached snapshot, then silently refresh
-                let initial = self.cachedSnapshot.isEmpty ? self.tracker.captureSnapshot() : self.cachedSnapshot
+                let initial = self.cachedSnapshot.isEmpty ? self.tracker.captureSnapshot(includeMinimized: includeMin) : self.cachedSnapshot
                 self.overlayController?.show(spaces: initial, spacesBarHeight: spacesBarHeight)
                 DispatchQueue.global(qos: .userInteractive).async {
-                    let fresh = self.tracker.captureSnapshot()
+                    let fresh = self.tracker.captureSnapshot(includeMinimized: includeMin)
                     DispatchQueue.main.async {
                         self.cachedSnapshot = fresh
                         self.overlayController?.updateSpaces(fresh)
@@ -96,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(previewItem)
         self.previewMenuItem = previewItem
 
-        let isBottom = (overlayController?.position ?? .bottom) == .bottom
+        let isBottom = (overlayController?.position ?? .top) == .bottom
         let posItem = NSMenuItem(
             title: isBottom ? "显示位置：屏幕底部（点击切到顶部）" : "显示位置：屏幕顶部（点击切到底部）",
             action: #selector(togglePosition),
@@ -105,6 +112,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         posItem.target = self
         menu.addItem(posItem)
         self.positionMenuItem = posItem
+
+        let minimizedItem = NSMenuItem(
+            title: "包含最小化/隐藏窗口",
+            action: #selector(toggleIncludeMinimized),
+            keyEquivalent: ""
+        )
+        minimizedItem.target = self
+        minimizedItem.state = includeMinimizedWindows ? .on : .off
+        menu.addItem(minimizedItem)
+        self.minimizedMenuItem = minimizedItem
 
         menu.addItem(NSMenuItem.separator())
 
@@ -131,7 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isManualPreview.toggle()
         if isManualPreview {
             previewMenuItem?.title = "隐藏预览悬浮条"
-            let snapshot = tracker.captureSnapshot()
+            let snapshot = tracker.captureSnapshot(includeMinimized: includeMinimizedWindows)
+            cachedSnapshot = snapshot
             overlayController?.show(spaces: snapshot)
         } else {
             previewMenuItem?.title = "手动预览悬浮条"
@@ -148,7 +166,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ? "显示位置：屏幕底部（点击切到顶部）"
             : "显示位置：屏幕顶部（点击切到底部）"
         if isManualPreview {
-            overlayController.show(spaces: tracker.captureSnapshot())
+            overlayController.show(spaces: tracker.captureSnapshot(includeMinimized: includeMinimizedWindows))
+        }
+    }
+
+    @objc private func toggleIncludeMinimized() {
+        includeMinimizedWindows.toggle()
+        UserDefaults.standard.set(includeMinimizedWindows, forKey: includeMinimizedDefaultsKey)
+        minimizedMenuItem?.state = includeMinimizedWindows ? .on : .off
+        let fresh = tracker.captureSnapshot(includeMinimized: includeMinimizedWindows)
+        cachedSnapshot = fresh
+        if isManualPreview {
+            overlayController?.show(spaces: fresh)
         }
     }
 
