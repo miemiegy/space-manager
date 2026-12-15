@@ -57,7 +57,16 @@ final class SpaceWindowTracker {
             }
         }
 
-        // Collect regular app windows across all spaces
+        // Build per-space visible (non-minimized) window ID sets directly from SkyLight
+        var visibleWindowsBySpace: [Int: Set<Int>] = [:]
+        var allVisibleWindowIDs: Set<Int> = []
+        for sp in rawSpaces {
+            let wids = skyLight.copyVisibleWindowIDs(cid: cid, spaceID: sp.id)
+            visibleWindowsBySpace[sp.id] = wids
+            allVisibleWindowIDs.formUnion(wids)
+        }
+
+        // Collect regular app windows metadata via CGWindowList
         guard let windowList = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return rawSpaces.map {
                 SpaceItem(id: $0.id, index: $0.index, isFullscreen: $0.isFullscreen, isCurrent: $0.isCurrent, apps: [])
@@ -81,6 +90,7 @@ final class SpaceWindowTracker {
             guard layer == 0 else { continue }
 
             guard let wid = win[kCGWindowNumber as String] as? Int,
+                  allVisibleWindowIDs.contains(wid),
                   let pid = win[kCGWindowOwnerPID as String] as? pid_t,
                   let owner = win[kCGWindowOwnerName as String] as? String else {
                 continue
@@ -109,18 +119,20 @@ final class SpaceWindowTracker {
                 runningApp = fetched
             }
 
-            // Skip menu bar / background-only daemons
-            if let app = runningApp, app.activationPolicy != .regular {
-                continue
+            // Skip menu bar / background-only daemons and hidden apps (Cmd+H)
+            if let app = runningApp {
+                if app.activationPolicy != .regular || app.isHidden {
+                    continue
+                }
             }
 
             let appKey = runningApp?.bundleIdentifier ?? owner
             let appName = runningApp?.localizedName ?? owner
             let appIcon = runningApp?.icon ?? NSWorkspace.shared.icon(for: .applicationBundle)
 
-            let spaceIDs = skyLight.copySpacesForWindow(cid: cid, windowID: wid)
-            for sid in spaceIDs {
-                var dict = spaceAppMap[sid] ?? [:]
+            for sp in rawSpaces {
+                guard visibleWindowsBySpace[sp.id]?.contains(wid) == true else { continue }
+                var dict = spaceAppMap[sp.id] ?? [:]
                 if var existing = dict[appKey] {
                     existing.count += 1
                     dict[appKey] = existing
@@ -128,7 +140,7 @@ final class SpaceWindowTracker {
                     orderCounter += 1
                     dict[appKey] = AppAcc(name: appName, icon: appIcon, count: 1, order: orderCounter)
                 }
-                spaceAppMap[sid] = dict
+                spaceAppMap[sp.id] = dict
             }
         }
 
