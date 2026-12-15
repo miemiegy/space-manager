@@ -10,9 +10,10 @@ final class MissionControlDetector {
 
     private var timer: DispatchSourceTimer?
     private var isInMissionControl = false
-    private var hadShieldWindow = false
-    /// Locks re-entry after an early exit until the system's Spaces Bar has fully disappeared.
+    private var lastHasExposeShield = false
+    /// Locks re-entry after an early exit until the previous Spaces Bar disappears OR a new Mission Control starts.
     private var waitingForSpacesBarDismissal = false
+    private var earlyExitTime: Date = .distantPast
     private var spaceChangeObserver: NSObjectProtocol?
     private var mouseMonitor: Any?
     private var keyMonitor: Any?
@@ -50,6 +51,15 @@ final class MissionControlDetector {
         removeExitMonitors()
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             DispatchQueue.main.async {
+                // Ignore clicks inside the top native Spaces Bar (e.g. clicking "+" or dragging desktops),
+                // since those do not necessarily exit Mission Control.
+                let mouse = NSEvent.mouseLocation
+                if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
+                    let distFromTop = screen.frame.maxY - mouse.y
+                    if distFromTop <= 135 {
+                        return
+                    }
+                }
                 self?.triggerEarlyExit()
             }
         }
@@ -76,8 +86,8 @@ final class MissionControlDetector {
     private func triggerEarlyExit() {
         guard isInMissionControl else { return }
         isInMissionControl = false
-        hadShieldWindow = false
         waitingForSpacesBarDismissal = true
+        earlyExitTime = Date()
         removeExitMonitors()
         onStateChange?(false, nil)
     }
@@ -104,8 +114,6 @@ final class MissionControlDetector {
             }
 
             // Do NOT rely on kCGWindowName (hidden without Screen Recording permission).
-            // WindowManager layer 14 full-width top strip = Spaces Bar;
-            // WindowManager layer 19 full-screen overlay = ExposeShieldWindow.
             if layer == 14 {
                 let matchesWidth = screens.contains { w >= Double($0.frame.width) - 2 }
                 if matchesWidth && h >= 20 && h <= 260 {
@@ -122,35 +130,32 @@ final class MissionControlDetector {
             }
         }
 
+        let shieldJustAppeared = !lastHasExposeShield && hasExposeShield
+        lastHasExposeShield = hasExposeShield
+
         if waitingForSpacesBarDismissal {
-            // Wait until the previous Mission Control's Spaces Bar is completely gone before unlocking.
+            // Unlock as soon as the old Spaces Bar disappears, OR if the user immediately re-entered
+            // Mission Control (a brand new ExposeShieldWindow appeared > 0.15s after exit).
             if !hasSpacesBar {
                 waitingForSpacesBarDismissal = false
+                return
             }
-            return
+            if shieldJustAppeared && Date().timeIntervalSince(earlyExitTime) > 0.15 {
+                waitingForSpacesBarDismissal = false
+            } else {
+                return
+            }
         }
 
         if !isInMissionControl {
-            // Enter immediately as soon as Mission Control's Spaces Bar appears
             if hasSpacesBar {
                 isInMissionControl = true
-                hadShieldWindow = hasExposeShield
                 installExitMonitors()
                 onStateChange?(true, spacesBarHeight)
             }
         } else {
-            if hasExposeShield {
-                hadShieldWindow = true
-            }
-            // Exit immediately when ExposeShieldWindow disappears (starts exiting 0.5s before Spaces Bar),
-            // or when Spaces Bar itself disappears.
-            let shieldJustExited = hadShieldWindow && !hasExposeShield
-            if !hasSpacesBar || shieldJustExited {
+            if !hasSpacesBar {
                 isInMissionControl = false
-                hadShieldWindow = false
-                if hasSpacesBar {
-                    waitingForSpacesBarDismissal = true
-                }
                 removeExitMonitors()
                 onStateChange?(false, nil)
             }
