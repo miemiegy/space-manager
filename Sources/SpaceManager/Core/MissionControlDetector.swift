@@ -88,6 +88,7 @@ final class MissionControlDetector {
             return
         }
 
+        let screens = NSScreen.screens
         var hasSpacesBar = false
         var hasExposeShield = false
         var spacesBarHeight: CGFloat? = nil
@@ -96,15 +97,29 @@ final class MissionControlDetector {
             guard let owner = win[kCGWindowOwnerName as String] as? String, owner == "WindowManager" else {
                 continue
             }
-            let name = (win[kCGWindowName as String] as? String) ?? ""
-            if name == "Spaces Bar" {
-                hasSpacesBar = true
-                if let bounds = win[kCGWindowBounds as String] as? [String: Any],
-                   let h = bounds["Height"] as? Double, h > 20 {
+            let layer = (win[kCGWindowLayer as String] as? Int) ?? -999
+            guard let bounds = win[kCGWindowBounds as String] as? [String: Any],
+                  let w = bounds["Width"] as? Double,
+                  let h = bounds["Height"] as? Double else {
+                continue
+            }
+
+            // Do NOT rely on kCGWindowName (hidden without Screen Recording permission).
+            // WindowManager layer 14 full-width top strip = Spaces Bar;
+            // WindowManager layer 19 full-screen overlay = ExposeShieldWindow.
+            if layer == 14 {
+                let matchesWidth = screens.contains { w >= Double($0.frame.width) - 2 }
+                if matchesWidth && h >= 20 && h <= 260 {
+                    hasSpacesBar = true
                     spacesBarHeight = CGFloat(h)
                 }
-            } else if name == "ExposeShieldWindow" {
-                hasExposeShield = true
+            } else if layer == 19 {
+                let matchesFullScreen = screens.contains {
+                    w >= Double($0.frame.width) - 2 && h >= Double($0.frame.height) - 2
+                }
+                if matchesFullScreen {
+                    hasExposeShield = true
+                }
             }
         }
 
