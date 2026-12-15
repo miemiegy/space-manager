@@ -27,10 +27,9 @@
 - **实用小设置**：菜单栏支持切换顶部/底部位置、是否包含最小化/隐藏窗口、以及开机自动启动。
 - **轻量无负担**：纯原生 Swift 开发，无需关闭 SIP，无需屏幕录制或辅助功能权限。
 
-## 安装使用
+## 下载
 
-1. 前往 [Releases](https://github.com/miemiegy/space-manager/releases) 下载最新的 `SpaceManager-vX.Y.Z-macOS-arm64.dmg`。
-2. 双击打开 `.dmg`，将 `SpaceManager.app` 拖入 `/Applications` 目录即可使用。
+前往 [Releases](https://github.com/miemiegy/space-manager/releases) 下载最新 `.dmg` 安装包。
 
 ## 本地构建
 

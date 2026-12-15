@@ -27,10 +27,9 @@ Swipe up with three fingers to open macOS Mission Control as usual—**Space Man
 - **Flexible menu bar options**: toggle Top/Bottom position, include minimized/hidden windows, and Launch at Login.
 - **Lightweight & privacy-friendly**: native Swift app, no SIP disable, no Screen Recording or Accessibility permissions required.
 
-## Install
+## Download
 
-1. Download `SpaceManager-vX.Y.Z-macOS-arm64.dmg` from [Releases](https://github.com/miemiegy/space-manager/releases).
-2. Open the `.dmg` and drag `SpaceManager.app` into `/Applications`.
+Download the latest `.dmg` from [Releases](https://github.com/miemiegy/space-manager/releases).
 
 ## Build from Source
 
