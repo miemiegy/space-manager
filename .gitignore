@@ -19,8 +19,9 @@ dist/
 *.dmg
 *.pkg
 
-# Editor / IDE
+# Editor / IDE / Local AI notes
 .vscode/
 .idea/
 *.swp
 *~
+CLAUDE.md
