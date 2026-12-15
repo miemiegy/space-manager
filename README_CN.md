@@ -12,6 +12,10 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
+<p align="center">
+  <img src="Resources/preview.jpg" width="100%" alt="Space Manager 调度中心预览效果" />
+</p>
+
 ---
 
 ## 这是什么？

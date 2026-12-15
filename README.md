@@ -12,6 +12,10 @@
   <strong>English</strong> | <a href="README_CN.md">简体中文</a>
 </p>
 
+<p align="center">
+  <img src="Resources/preview.jpg" width="100%" alt="Space Manager Preview in Mission Control" />
+</p>
+
 ---
 
 ## What It Does
