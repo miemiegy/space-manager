@@ -30,11 +30,7 @@
 ## 安装使用
 
 1. 前往 [Releases](https://github.com/miemiegy/space-manager/releases) 下载最新的 `SpaceManager-vX.Y.Z-macOS-arm64.dmg`。
-2. 双击打开 `.dmg`，将 `SpaceManager.app` 拖入 `/Applications` 目录。
-3. 因开源项目未购买 Apple 开发者付费公证，首次打开如遇系统拦截提示，在终端执行一次以下命令即可：
-   ```bash
-   xattr -cr /Applications/SpaceManager.app
-   ```
+2. 双击打开 `.dmg`，将 `SpaceManager.app` 拖入 `/Applications` 目录即可使用。
 
 ## 本地构建
 

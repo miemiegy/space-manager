@@ -31,10 +31,6 @@ Swipe up with three fingers to open macOS Mission Control as usual—**Space Man
 
 1. Download `SpaceManager-vX.Y.Z-macOS-arm64.dmg` from [Releases](https://github.com/miemiegy/space-manager/releases).
 2. Open the `.dmg` and drag `SpaceManager.app` into `/Applications`.
-3. Since this open-source app is not notarized with a paid Apple Developer account, run this once in Terminal if macOS blocks the first launch:
-   ```bash
-   xattr -cr /Applications/SpaceManager.app
-   ```
 
 ## Build from Source
 
