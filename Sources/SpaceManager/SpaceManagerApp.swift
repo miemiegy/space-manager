@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
@@ -14,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var previewMenuItem: NSMenuItem?
     private var positionMenuItem: NSMenuItem?
     private var minimizedMenuItem: NSMenuItem?
+    private var launchAtLoginMenuItem: NSMenuItem?
 
     private let positionDefaultsKey = "overlayPosition"
     private let includeMinimizedDefaultsKey = "includeMinimizedWindows"
@@ -123,6 +125,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(minimizedItem)
         self.minimizedMenuItem = minimizedItem
 
+        let launchItem = NSMenuItem(
+            title: "开机自动启动",
+            action: #selector(toggleLaunchAtLogin),
+            keyEquivalent: ""
+        )
+        launchItem.target = self
+        launchItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
+        menu.addItem(launchItem)
+        self.launchAtLoginMenuItem = launchItem
+
         menu.addItem(NSMenuItem.separator())
 
         let quitItem = NSMenuItem(title: "退出 Space Manager", action: #selector(quitApp), keyEquivalent: "q")
@@ -179,6 +191,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if isManualPreview {
             overlayController?.show(spaces: fresh)
         }
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            NSLog("SpaceManager: failed to update launch at login: \(error.localizedDescription)")
+        }
+        launchAtLoginMenuItem?.state = (service.status == .enabled) ? .on : .off
     }
 
     @objc private func quitApp() {
