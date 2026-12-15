@@ -45,31 +45,25 @@ struct SpacesOverlayView: View {
             }
 
             if !nonEmptySpaces.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(nonEmptySpaces) { space in
-                            CompactSpaceGroup(space: space) { info in
-                                viewModel.hoveredInfo = info
-                            }
-                        }
+                ViewThatFits(in: .horizontal) {
+                    spacesRow(nonEmptySpaces)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        spacesRow(nonEmptySpaces)
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
+                    .frame(maxWidth: max(320, viewModel.screenWidth - 48))
                 }
-                .fixedSize(horizontal: true, vertical: true)
-                .frame(maxWidth: max(320, viewModel.screenWidth - 48))
                 .background(
                     ZStack {
                         DarkVisualEffectBackground()
-                        Color.black.opacity(0.45)
+                        Color.black.opacity(0.28)
                     }
                     .clipShape(Capsule())
                 )
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+                        .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75)
                 )
-                .shadow(color: .black.opacity(0.35), radius: 10, x: 0, y: 4)
+                .shadow(color: .black.opacity(0.32), radius: 12, x: 0, y: 4)
             }
 
             if !isBottom {
@@ -88,6 +82,18 @@ struct SpacesOverlayView: View {
             value: viewModel.isPresented
         )
         .animation(.easeOut(duration: 0.10), value: viewModel.hoveredInfo)
+    }
+
+    private func spacesRow(_ spaces: [SpaceItem]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(spaces) { space in
+                CompactSpaceGroup(space: space) { info in
+                    viewModel.hoveredInfo = info
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder

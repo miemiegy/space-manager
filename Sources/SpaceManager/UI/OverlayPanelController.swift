@@ -60,7 +60,7 @@ final class OverlayPanelController {
         return NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    func show(spaces: [SpaceItem]) {
+    func show(spaces: [SpaceItem], spacesBarHeight: CGFloat? = nil) {
         guard let panel else { return }
         hideWorkItem?.cancel()
         hideWorkItem = nil
@@ -81,9 +81,14 @@ final class OverlayPanelController {
         if position == .bottom {
             originY = screenFrame.minY + 18
         } else {
-            // Adapt dynamically for notched MacBooks (~37pt) vs non-notched / external displays (~25pt)
-            let menuBarHeight = max(24, screenFrame.maxY - visibleFrame.maxY)
-            let topOffset = menuBarHeight + 115
+            // Prefer real Spaces Bar height reported by WindowManager; fallback to menuBarHeight + 115
+            let topOffset: CGFloat
+            if let barH = spacesBarHeight {
+                topOffset = barH + 24
+            } else {
+                let menuBarHeight = max(24, screenFrame.maxY - visibleFrame.maxY)
+                topOffset = menuBarHeight + 115
+            }
             originY = screenFrame.maxY - topOffset - height
         }
 

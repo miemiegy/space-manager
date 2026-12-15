@@ -41,14 +41,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        detector.onStateChange = { [weak self] inMissionControl in
+        detector.onStateChange = { [weak self] inMissionControl, spacesBarHeight in
             guard let self, self.isEnabled else { return }
             if inMissionControl {
                 self.isManualPreview = false
                 self.previewMenuItem?.title = "手动预览悬浮条"
                 // Show immediately with cached snapshot, then silently refresh
                 let initial = self.cachedSnapshot.isEmpty ? self.tracker.captureSnapshot() : self.cachedSnapshot
-                self.overlayController?.show(spaces: initial)
+                self.overlayController?.show(spaces: initial, spacesBarHeight: spacesBarHeight)
                 DispatchQueue.global(qos: .userInteractive).async {
                     let fresh = self.tracker.captureSnapshot()
                     DispatchQueue.main.async {

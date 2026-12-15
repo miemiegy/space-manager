@@ -2,33 +2,32 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// Detects Mission Control entry/exit by observing the full-screen layer-20 window created by com.apple.dock,
-/// combined with active space change notifications to hide promptly on exit.
+/// Detects Mission Control entry/exit with zero false positives by observing macOS WindowManager's
+/// dedicated `Spaces Bar` (layer 14) and `ExposeShieldWindow` (layer 19) windows.
 final class MissionControlDetector {
-    var onStateChange: ((Bool) -> Void)?
+    /// Callback receives (isInMissionControl, detectedSpacesBarHeight)
+    var onStateChange: ((Bool, CGFloat?) -> Void)?
 
     private var timer: DispatchSourceTimer?
-    private var dockPID: pid_t = -1
     private var isInMissionControl = false
+    private var hadShieldWindow = false
     private var suppressUntil: Date = .distantPast
     private var spaceChangeObserver: NSObjectProtocol?
     private var mouseMonitor: Any?
     private var keyMonitor: Any?
 
     func start() {
-        refreshDockPID()
-
         // When user clicks another Space in Mission Control, activeSpaceDidChange fires immediately.
         spaceChangeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.triggerEarlyExit(suppressFor: 0.40)
+            self?.triggerEarlyExit(suppressFor: 0.45)
         }
 
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(35), leeway: .milliseconds(8))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(30), leeway: .milliseconds(6))
         timer.setEventHandler { [weak self] in
             self?.poll()
         }
@@ -48,17 +47,15 @@ final class MissionControlDetector {
 
     private func installExitMonitors() {
         removeExitMonitors()
-        // Clicking anywhere on Mission Control (a window, a desktop thumbnail, or empty space) exits Mission Control.
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             DispatchQueue.main.async {
-                self?.triggerEarlyExit(suppressFor: 0.45)
+                self?.triggerEarlyExit(suppressFor: 0.40)
             }
         }
-        // Pressing Escape / Return / Space exits Mission Control.
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             if event.keyCode == 53 || event.keyCode == 36 || event.keyCode == 49 {
                 DispatchQueue.main.async {
-                    self?.triggerEarlyExit(suppressFor: 0.45)
+                    self?.triggerEarlyExit(suppressFor: 0.40)
                 }
             }
         }
@@ -78,57 +75,64 @@ final class MissionControlDetector {
     private func triggerEarlyExit(suppressFor duration: TimeInterval) {
         guard isInMissionControl else { return }
         isInMissionControl = false
+        hadShieldWindow = false
         suppressUntil = Date().addingTimeInterval(duration)
         removeExitMonitors()
-        onStateChange?(false)
-    }
-
-    private func refreshDockPID() {
-        dockPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier ?? -1
+        onStateChange?(false, nil)
     }
 
     private func poll() {
         if Date() < suppressUntil { return }
 
-        if dockPID <= 0 {
-            refreshDockPID()
-            if dockPID <= 0 { return }
-        }
-
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
             return
         }
 
-        let screens = NSScreen.screens
-        var detectedMC = false
+        var hasSpacesBar = false
+        var hasExposeShield = false
+        var spacesBarHeight: CGFloat? = nil
 
         for win in list {
-            let pid = (win[kCGWindowOwnerPID as String] as? pid_t) ?? -1
-            guard pid == dockPID else { continue }
-
-            let layer = (win[kCGWindowLayer as String] as? Int) ?? -999
-            if layer == 20,
-               let bounds = win[kCGWindowBounds as String] as? [String: Any],
-               let w = bounds["Width"] as? Double,
-               let h = bounds["Height"] as? Double {
-                let matchesAnyScreen = screens.contains { screen in
-                    w >= Double(screen.frame.width) - 2 && h >= Double(screen.frame.height) - 2
+            guard let owner = win[kCGWindowOwnerName as String] as? String, owner == "WindowManager" else {
+                continue
+            }
+            let name = (win[kCGWindowName as String] as? String) ?? ""
+            if name == "Spaces Bar" {
+                hasSpacesBar = true
+                if let bounds = win[kCGWindowBounds as String] as? [String: Any],
+                   let h = bounds["Height"] as? Double, h > 20 {
+                    spacesBarHeight = CGFloat(h)
                 }
-                if matchesAnyScreen {
-                    detectedMC = true
-                    break
-                }
+            } else if name == "ExposeShieldWindow" {
+                hasExposeShield = true
             }
         }
 
-        if detectedMC != isInMissionControl {
-            isInMissionControl = detectedMC
-            if detectedMC {
+        if !isInMissionControl {
+            // Enter immediately as soon as Mission Control's Spaces Bar appears
+            if hasSpacesBar {
+                isInMissionControl = true
+                hadShieldWindow = hasExposeShield
                 installExitMonitors()
-            } else {
-                removeExitMonitors()
+                onStateChange?(true, spacesBarHeight)
             }
-            onStateChange?(detectedMC)
+        } else {
+            if hasExposeShield {
+                hadShieldWindow = true
+            }
+            // Exit immediately when ExposeShieldWindow disappears (starts exiting 0.5s before Spaces Bar),
+            // or when Spaces Bar itself disappears.
+            let shieldJustExited = hadShieldWindow && !hasExposeShield
+            if !hasSpacesBar || shieldJustExited {
+                isInMissionControl = false
+                hadShieldWindow = false
+                // Brief suppress if Spaces Bar is still finishing its fade-out after shield exited
+                if shieldJustExited && hasSpacesBar {
+                    suppressUntil = Date().addingTimeInterval(0.45)
+                }
+                removeExitMonitors()
+                onStateChange?(false, nil)
+            }
         }
     }
 }
