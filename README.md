@@ -5,8 +5,12 @@
 <h1 align="center">Space Manager</h1>
 
 <p align="center">
-  一个极致轻量、纯原生的 macOS 菜单栏工具：<br/>
-  保留原生三指上滑进入调度中心（Mission Control）的习惯，在调度中心自动展示每个非空桌面里正在运行的 App 图标。
+  A lightweight, native macOS menu bar utility that enhances Mission Control:<br/>
+  keep your native three-finger swipe up gesture, and see which apps are running in every non-empty Space at a glance.
+</p>
+
+<p align="center">
+  <strong>English</strong> | <a href="README_CN.md">简体中文</a>
 </p>
 
 <p align="center">
@@ -18,110 +22,111 @@
 
 ---
 
-## 为什么做这个工具？
+## Why Space Manager?
 
-在 macOS 上同时开 5～10 个虚拟桌面（Spaces）工作时，三指上滑进入调度中心（Mission Control）默认顶部只有一排小小的文字标签（`桌面 1`、`桌面 2`、`桌面 3`……），很难一眼看清每个桌面里到底放了哪些 App。
+When working across 5–10 macOS virtual desktops (Spaces), swiping up with three fingers into Mission Control only shows a row of plain text labels (`Desktop 1`, `Desktop 2`, `Desktop 3`...) by default—making it hard to tell which apps live in which Space.
 
-**Space Manager** 的目标非常纯粹：
-- **不破坏原生习惯**：照常三指上滑进入系统原生调度中心，无需改系统手势、无需记新快捷键；
-- **一眼扫清全局**：在调度中心顶栏正下方优雅浮现一条超薄深色磨砂胶囊条，只列出有 App 的桌面及其高清 App 图标，悬停即可查看 `App 名称 · 窗口数`；
-- **极致轻量与隐私友好**：纯原生 Swift + AppKit + SwiftUI 构建，**无需关闭 SIP**，**无需申请屏幕录制或辅助功能权限**，低内存常驻菜单栏。
-
----
-
-## 核心特性
-
-- **零误触发、丝滑进出**：精准识别原生调度中心状态，呼出自动隐藏程序坞或切换桌面绝不误弹；后台缓存预热实现进入瞬间 0ms 弹出，点击窗口 / 按 Esc / 切换桌面时干脆收起不回弹。
-- **所见即所得 & 双模式切换**：默认仅显示每个桌面当前展开可见的 App（自动过滤已最小化到程序坞的窗口及无用后台辅助窗口）；菜单栏可一键勾选 **「包含最小化/隐藏窗口」** 切换模式。
-- **高对比度紧凑胶囊条**：深色半透明磨砂材质，浅色/深色系统模式下都清晰锐利；自动隐藏空桌面，不遮挡缩略图与窗口预览。
-- **多屏与刘海屏自适应**：自动读取当前显示器 `Spaces Bar` 高度与鼠标所在屏幕，支持菜单栏一键切换顶部 / 底部显示位置。
-- **原生开机自启**：基于 macOS 官方 `SMAppService` 登录项实现，菜单栏一键勾选。
+**Space Manager** stays completely out of your way until you need it:
+- **Zero habit change**: keep using macOS's native three-finger swipe up gesture for Mission Control—no custom shortcuts required.
+- **Instant overview**: displays a sleek, ultra-slim dark frosted capsule bar right below the top Spaces bar, listing every non-empty desktop and its high-resolution app icons (hover any icon to see `App Name · Window Count`).
+- **Native, lightweight & privacy-friendly**: built purely with Swift + AppKit + SwiftUI. **No SIP disable**, **no Screen Recording permission**, and **no Accessibility permission** required.
 
 ---
 
-## 实现原理
+## Features
 
-Space Manager 完全基于 macOS 原生系统能力，核心由 4 个轻量模块协作完成（详细设计见 [docs/technical-design.md](docs/technical-design.md)）：
+- **Zero False Positives & Smooth Transitions**: detects native Mission Control via `WindowManager` system layers—never triggered by auto-hiding Dock or switching Spaces. Pre-warmed snapshot caching ensures instant 0ms entry, and early-exit locking prevents flicker on dismiss.
+- **WYSIWYG & Dual Display Modes**: by default, only shows currently visible (non-minimized) windows in each Space while filtering out hidden/helper windows; toggle **"Include Minimized / Hidden Windows"** from the menu bar anytime.
+- **High-Contrast Slim Capsule**: dark translucent glass styling that stays crisp on both Light and Dark macOS appearances, automatically hiding empty Spaces.
+- **Multi-Display & Notch Aware**: adapts automatically to notched MacBooks and external displays by reading the live `Spaces Bar` height and following the screen under your cursor; switch between Top / Bottom placement from the menu bar.
+- **Launch at Login**: native macOS `SMAppService` integration right in the menu bar.
+
+---
+
+## How It Works
+
+Space Manager combines four lightweight native macOS modules (see [docs/technical-design.md](docs/technical-design.md) for details):
 
 ```mermaid
 flowchart LR
-    WM["WindowManager<br/>(layer 14 / 19)"] --> Detector["MissionControlDetector<br/>调度中心状态机"]
-    SL["SkyLight.framework<br/>(Spaces & 窗口归属)"] --> Tracker["SpaceWindowTracker<br/>桌面与 App 采集"]
-    CG["CGWindowList & AppKit<br/>(窗口元数据 & App 图标)"] --> Tracker
-    Detector -- "进入 / 退出事件" --> Panel["OverlayPanelController<br/>无激活高层级 NSPanel"]
-    Tracker -- "缓存快照 [SpaceItem]" --> View["SpacesOverlayView<br/>SwiftUI 深色磨砂胶囊条"]
+    WM["WindowManager<br/>(layer 14 / 19)"] --> Detector["MissionControlDetector<br/>State Machine"]
+    SL["SkyLight.framework<br/>(Spaces & Window Ownership)"] --> Tracker["SpaceWindowTracker<br/>Space & App Aggregator"]
+    CG["CGWindowList & AppKit<br/>(Metadata & App Icons)"] --> Tracker
+    Detector -- "Enter / Exit Events" --> Panel["OverlayPanelController<br/>Non-Activating High-Level NSPanel"]
+    Tracker -- "Cached [SpaceItem]" --> View["SpacesOverlayView<br/>SwiftUI Dark Frosted Capsule"]
     Panel --> View
 ```
 
-1. **桌面与窗口归属采集（免 SIP）**
-   - 通过 `dlopen` 动态绑定系统内置 `SkyLight.framework` 的 `SLSMainConnectionID`、`SLSCopyManagedDisplaySpaces`、`SLSCopyWindowsWithOptionsAndTags`（`options = 0x2` 精准过滤已最小化与离屏辅助窗口）以及 `SLSCopySpacesForWindows`。
-   - 配合公开 API `CGWindowListCopyWindowInfo` 和 `NSRunningApplication`，将每个桌面里的窗口按 App 去重聚合，统计窗口数量并获取高清原生图标。
-2. **调度中心进出检测（免权限、零误触发）**
-   - 不依赖需要屏幕录制权限的窗口标题，也不依赖易与“自动隐藏程序坞”冲突的 Dock 窗口。
-   - 直接观测系统 `WindowManager` 进程在进入调度中心时创建的专属层级窗口（`layer == 14` 顶栏与 `layer == 19` 全屏遮罩层），并配合退出锁定状态机防止退出动画期间回弹重现。
-3. **不抢焦点的悬浮展示**
-   - 使用自定义 `NonActivatingPanel`（覆写 `canBecomeKey = false` / `canBecomeMain = false`），配置 `assistiveTechHighWindow` 窗口层级与 `[.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]`，保证在调度中心内不被系统缩小、也不触发意外空间跳转。
+1. **Spaces & App Collection (No SIP Disable)**
+   - Dynamically binds `SkyLight.framework` via `dlopen` (`SLSMainConnectionID`, `SLSCopyManagedDisplaySpaces`, `SLSCopyWindowsWithOptionsAndTags` with `options = 0x2` to exclude minimized/helper windows, and `SLSCopySpacesForWindows`).
+   - Combines `CGWindowListCopyWindowInfo` and `NSRunningApplication` to group windows per app, count open windows, and fetch native high-DPI icons.
+2. **Permission-Free Mission Control Detection**
+   - Does not rely on `kCGWindowName` (which requires Screen Recording permission) or Dock windows (which conflict with auto-hiding Dock).
+   - Observes macOS `WindowManager`'s dedicated Mission Control layers (`layer == 14` for the Spaces Bar and `layer == 19` for the full-screen shield), paired with a dismissal-lock state machine to prevent bounce-back during exit animations.
+3. **Non-Activating Overlay Panel**
+   - Uses a custom `NonActivatingPanel` (`canBecomeKey = false`, `canBecomeMain = false`) at `.assistiveTechHighWindow` level with `[.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]`, keeping the overlay visible and unscaled in Mission Control without ever triggering unwanted Space switches.
 
 ---
 
-## 安装与使用
+## Installation
 
-### 方式一：直接下载 DMG（推荐）
-1. 前往 [Releases](https://github.com/miemiegy/space-manager/releases) 下载最新版本的 `SpaceManager-vX.Y.Z-macOS-arm64.dmg`。
-2. 双击 `.dmg`，将 `SpaceManager.app` 拖入 `/Applications` 目录。
-3. **首次打开说明**：由于本开源项目采用自签名构建（未购买 Apple 开发者公证），首次打开如提示“无法验证开发者”或“已损坏”，在终端执行一次以下命令即可正常启动：
+### Option 1: Download DMG (Recommended)
+1. Download the latest `SpaceManager-vX.Y.Z-macOS-arm64.dmg` from [Releases](https://github.com/miemiegy/space-manager/releases).
+2. Open the `.dmg` and drag `SpaceManager.app` into `/Applications`.
+3. **First-launch note**: because this open-source app is ad-hoc signed (not notarized with a paid Apple Developer account), if macOS reports it cannot verify the developer or the app is damaged, run this once in Terminal:
    ```bash
    xattr -cr /Applications/SpaceManager.app
    ```
-4. 启动后会在顶部菜单栏显示小图标，可按需开启 **「开机自动启动」**、切换 **「显示位置」** 或勾选 **「包含最小化/隐藏窗口」**。
+4. Launch `SpaceManager` from `/Applications` and configure **Launch at Login**, **Position (Top / Bottom)**, or **Include Minimized/Hidden Windows** from the menu bar icon.
 
-### 方式二：从源码本地构建
+### Option 2: Build from Source
 
-要求：macOS 14+、Swift 5.10+（Xcode 或 Command Line Tools）。
+Requirements: macOS 14+, Swift 5.10+ (Xcode or Command Line Tools).
 
 ```bash
 git clone https://github.com/miemiegy/space-manager.git
 cd space-manager
 
-# 编译并打包为 build/SpaceManager.app
+# Build & bundle build/SpaceManager.app
 ./scripts/build-app.sh
 open build/SpaceManager.app
 
-# 或者一键构建可分发的 .dmg 安装包
+# Or build a distributable .dmg installer
 ./scripts/build-dmg.sh 0.1.0
 ```
 
 ---
 
-## 项目结构
+## Project Structure
 
 ```text
 space-manager/
 ├── Package.swift
 ├── LICENSE
-├── README.md
+├── README.md                             # English README
+├── README_CN.md                          # Simplified Chinese README
 ├── Resources/
 │   ├── AppIcon.icns
 │   └── AppIcon-1024.png
 ├── Sources/SpaceManager/
-│   ├── SpaceManagerApp.swift             # 入口、菜单栏控制、SMAppService 开机自启
+│   ├── SpaceManagerApp.swift             # Entry point, menu bar UI, SMAppService launch at login
 │   ├── Core/
-│   │   ├── Models.swift                  # SpaceItem / AppEntry 数据模型
-│   │   ├── SkyLightBridge.swift          # SkyLight 私有框架动态绑定
-│   │   ├── SpaceWindowTracker.swift      # 桌面与可见/最小化 App 采集聚合
-│   │   └── MissionControlDetector.swift  # WindowManager 调度中心状态机检测
+│   │   ├── Models.swift                  # SpaceItem / AppEntry models
+│   │   ├── SkyLightBridge.swift          # Dynamic SkyLight.framework bindings
+│   │   ├── SpaceWindowTracker.swift      # Space & visible/minimized app aggregation
+│   │   └── MissionControlDetector.swift  # WindowManager layer-based state machine
 │   └── UI/
-│       ├── OverlayPanelController.swift  # 无激活高层级 NSPanel 与多屏/刘海适配
-│       └── SpacesOverlayView.swift       # SwiftUI 深色磨砂紧凑胶囊条与悬停提示
+│       ├── OverlayPanelController.swift  # Non-activating NSPanel & multi-display positioning
+│       └── SpacesOverlayView.swift       # SwiftUI slim dark frosted capsule & hover tooltip
 ├── scripts/
-│   ├── build-app.sh                      # Release 编译并打包 .app
-│   └── build-dmg.sh                      # 一键生成拖拽式 .dmg 安装包
+│   ├── build-app.sh                      # Release build & .app bundler
+│   └── build-dmg.sh                      # Drag-and-drop .dmg packager
 └── docs/
-    └── technical-design.md               # 技术方案设计文档
+    └── technical-design.md               # Technical design document
 ```
 
 ---
 
 ## License
 
-本项目基于 [MIT License](LICENSE) 开源。
+Released under the [MIT License](LICENSE).
