@@ -11,7 +11,8 @@ final class MissionControlDetector {
     private var timer: DispatchSourceTimer?
     private var isInMissionControl = false
     private var hadShieldWindow = false
-    private var suppressUntil: Date = .distantPast
+    /// Locks re-entry after an early exit until the system's Spaces Bar has fully disappeared.
+    private var waitingForSpacesBarDismissal = false
     private var spaceChangeObserver: NSObjectProtocol?
     private var mouseMonitor: Any?
     private var keyMonitor: Any?
@@ -23,7 +24,7 @@ final class MissionControlDetector {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.triggerEarlyExit(suppressFor: 0.45)
+            self?.triggerEarlyExit()
         }
 
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -49,13 +50,13 @@ final class MissionControlDetector {
         removeExitMonitors()
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             DispatchQueue.main.async {
-                self?.triggerEarlyExit(suppressFor: 0.40)
+                self?.triggerEarlyExit()
             }
         }
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             if event.keyCode == 53 || event.keyCode == 36 || event.keyCode == 49 {
                 DispatchQueue.main.async {
-                    self?.triggerEarlyExit(suppressFor: 0.40)
+                    self?.triggerEarlyExit()
                 }
             }
         }
@@ -72,18 +73,16 @@ final class MissionControlDetector {
         }
     }
 
-    private func triggerEarlyExit(suppressFor duration: TimeInterval) {
+    private func triggerEarlyExit() {
         guard isInMissionControl else { return }
         isInMissionControl = false
         hadShieldWindow = false
-        suppressUntil = Date().addingTimeInterval(duration)
+        waitingForSpacesBarDismissal = true
         removeExitMonitors()
         onStateChange?(false, nil)
     }
 
     private func poll() {
-        if Date() < suppressUntil { return }
-
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
             return
         }
@@ -123,6 +122,14 @@ final class MissionControlDetector {
             }
         }
 
+        if waitingForSpacesBarDismissal {
+            // Wait until the previous Mission Control's Spaces Bar is completely gone before unlocking.
+            if !hasSpacesBar {
+                waitingForSpacesBarDismissal = false
+            }
+            return
+        }
+
         if !isInMissionControl {
             // Enter immediately as soon as Mission Control's Spaces Bar appears
             if hasSpacesBar {
@@ -141,9 +148,8 @@ final class MissionControlDetector {
             if !hasSpacesBar || shieldJustExited {
                 isInMissionControl = false
                 hadShieldWindow = false
-                // Brief suppress if Spaces Bar is still finishing its fade-out after shield exited
-                if shieldJustExited && hasSpacesBar {
-                    suppressUntil = Date().addingTimeInterval(0.45)
+                if hasSpacesBar {
+                    waitingForSpacesBarDismissal = true
                 }
                 removeExitMonitors()
                 onStateChange?(false, nil)
