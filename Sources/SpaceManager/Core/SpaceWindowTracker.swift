@@ -30,6 +30,8 @@ final class SpaceWindowTracker {
         struct RawSpace {
             let id: Int
             let index: Int
+            let positionIndex: Int
+            let displayUUID: String
             let isFullscreen: Bool
             let isCurrent: Bool
         }
@@ -37,13 +39,14 @@ final class SpaceWindowTracker {
         var rawSpaces: [RawSpace] = []
         var desktopCounter = 0
 
-        // For v0.1, focus on the first (primary) display
+        // Focus on the first (primary) display
         if let primaryDisplay = displays.first {
+            let displayUUID = (primaryDisplay["Display Identifier"] as? String) ?? ""
             let currentDict = primaryDisplay["Current Space"] as? [String: Any]
             let currentID = (currentDict?["id64"] as? Int) ?? (currentDict?["ManagedSpaceID"] as? Int) ?? -1
             let spaces = primaryDisplay["Spaces"] as? [[String: Any]] ?? []
 
-            for sp in spaces {
+            for (posIdx, sp) in spaces.enumerated() {
                 let spID = (sp["id64"] as? Int) ?? (sp["ManagedSpaceID"] as? Int) ?? -1
                 let spType = (sp["type"] as? Int) ?? 0
                 let isFullscreen = (spType == 4)
@@ -53,6 +56,8 @@ final class SpaceWindowTracker {
                 rawSpaces.append(RawSpace(
                     id: spID,
                     index: desktopCounter,
+                    positionIndex: posIdx,
+                    displayUUID: displayUUID,
                     isFullscreen: isFullscreen,
                     isCurrent: spID == currentID
                 ))
@@ -73,12 +78,21 @@ final class SpaceWindowTracker {
         // Collect regular app windows metadata via CGWindowList
         guard let windowList = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return rawSpaces.map {
-                SpaceItem(id: $0.id, index: $0.index, isFullscreen: $0.isFullscreen, isCurrent: $0.isCurrent, apps: [])
+                SpaceItem(
+                    id: $0.id,
+                    index: $0.index,
+                    positionIndex: $0.positionIndex,
+                    displayUUID: $0.displayUUID,
+                    isFullscreen: $0.isFullscreen,
+                    isCurrent: $0.isCurrent,
+                    apps: []
+                )
             }
         }
 
-        // Map: spaceID -> [appKey: (name, icon, count, firstSeenOrder)]
+        // Map: spaceID -> [appKey: (pid, name, icon, count, firstSeenOrder)]
         struct AppAcc {
+            let pid: pid_t
             let name: String
             let icon: NSImage
             var count: Int
@@ -159,7 +173,7 @@ final class SpaceWindowTracker {
                     dict[appKey] = existing
                 } else {
                     orderCounter += 1
-                    dict[appKey] = AppAcc(name: appName, icon: appIcon, count: 1, order: orderCounter)
+                    dict[appKey] = AppAcc(pid: pid, name: appName, icon: appIcon, count: 1, order: orderCounter)
                 }
                 spaceAppMap[sid] = dict
             }
@@ -168,7 +182,7 @@ final class SpaceWindowTracker {
         return rawSpaces.map { sp in
             let dict = spaceAppMap[sp.id] ?? [:]
             let sortedApps = dict.map { (key, acc) in
-                (acc.order, AppEntry(id: key, name: acc.name, icon: acc.icon, windowCount: acc.count))
+                (acc.order, AppEntry(id: key, pid: acc.pid, name: acc.name, icon: acc.icon, windowCount: acc.count))
             }
             .sorted { $0.0 < $1.0 }
             .map { $0.1 }
@@ -176,6 +190,8 @@ final class SpaceWindowTracker {
             return SpaceItem(
                 id: sp.id,
                 index: sp.index,
+                positionIndex: sp.positionIndex,
+                displayUUID: sp.displayUUID,
                 isFullscreen: sp.isFullscreen,
                 isCurrent: sp.isCurrent,
                 apps: sortedApps

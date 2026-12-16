@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Dynamically binds required SkyLight private framework symbols (no SIP disable required).

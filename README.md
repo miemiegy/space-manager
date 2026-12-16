@@ -23,9 +23,10 @@
 Swipe up with three fingers to open macOS Mission Control as usual—**Space Manager** quietly shows a slim dark capsule bar listing every non-empty desktop Space and its app icons, so you never have to guess which Space holds which app.
 
 - **Native gesture, zero friction**: works with your native three-finger swipe up; disappears cleanly on exit.
+- **Click to jump**: click any Space to switch directly to it, or click an app icon to jump straight to that app and bring it to front.
 - **Clean & clear**: hides empty Spaces, shows crisp app icons with window counts, and reveals the app name on hover.
-- **Flexible menu bar options**: toggle Top/Bottom position, include minimized/hidden windows, and Launch at Login.
-- **Lightweight & privacy-friendly**: native Swift app, no SIP disable, no Screen Recording or Accessibility permissions required.
+- **Flexible menu bar options**: toggle Top/Bottom position, include minimized/hidden windows, Launch at Login, and optional Accessibility mode for precise multi-Space same-app switching.
+- **Lightweight & privacy-friendly**: native Swift app, no SIP disable or Screen Recording permission required.
 
 ## Download
 

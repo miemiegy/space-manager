@@ -83,6 +83,12 @@ final class MissionControlDetector {
         }
     }
 
+    /// Called when the user clicks our own overlay capsule to switch Spaces,
+    /// locking re-entry until Mission Control fully finishes dismissing.
+    func markManualExit() {
+        triggerEarlyExit()
+    }
+
     private func triggerEarlyExit() {
         guard isInMissionControl else { return }
         isInMissionControl = false

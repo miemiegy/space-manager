@@ -55,6 +55,16 @@ final class OverlayPanelController {
         }
     }
 
+    var onSelectSpace: ((SpaceItem) -> Void)? {
+        get { viewModel.onSelectSpace }
+        set { viewModel.onSelectSpace = newValue }
+    }
+
+    var onSelectApp: ((SpaceItem, AppEntry) -> Void)? {
+        get { viewModel.onSelectApp }
+        set { viewModel.onSelectApp = newValue }
+    }
+
     private func activeScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first

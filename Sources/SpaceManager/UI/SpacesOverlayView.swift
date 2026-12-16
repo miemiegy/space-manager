@@ -12,6 +12,8 @@ final class OverlayViewModel: ObservableObject {
     @Published var screenWidth: CGFloat = 1512
     @Published var isPresented: Bool = false
     @Published var position: OverlayPosition = .top
+    var onSelectSpace: ((SpaceItem) -> Void)?
+    var onSelectApp: ((SpaceItem, AppEntry) -> Void)?
 }
 
 struct DarkVisualEffectBackground: NSViewRepresentable {
@@ -87,9 +89,18 @@ struct SpacesOverlayView: View {
     private func spacesRow(_ spaces: [SpaceItem]) -> some View {
         HStack(spacing: 6) {
             ForEach(spaces) { space in
-                CompactSpaceGroup(space: space) { info in
-                    viewModel.hoveredInfo = info
-                }
+                CompactSpaceGroup(
+                    space: space,
+                    onHoverText: { info in
+                        viewModel.hoveredInfo = info
+                    },
+                    onSelectSpace: {
+                        viewModel.onSelectSpace?(space)
+                    },
+                    onSelectApp: { app in
+                        viewModel.onSelectApp?(space, app)
+                    }
+                )
             }
         }
         .padding(.horizontal, 6)
@@ -124,6 +135,10 @@ struct SpacesOverlayView: View {
 private struct CompactSpaceGroup: View {
     let space: SpaceItem
     let onHoverText: (String?) -> Void
+    let onSelectSpace: () -> Void
+    let onSelectApp: (AppEntry) -> Void
+    @State private var isGroupHovered = false
+    @State private var isHoveringIcon = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -135,13 +150,29 @@ private struct CompactSpaceGroup: View {
                 }
                 Text(space.title)
                     .font(.system(size: 11, weight: space.isCurrent ? .semibold : .medium))
-                    .foregroundColor(space.isCurrent ? .white : Color.white.opacity(0.85))
+                    .foregroundColor(space.isCurrent || isGroupHovered ? .white : Color.white.opacity(0.85))
                     .lineLimit(1)
             }
 
             HStack(spacing: 4) {
                 ForEach(space.apps) { app in
-                    AppIconTile(app: app, size: 18, onHoverText: onHoverText)
+                    AppIconTile(
+                        app: app,
+                        size: 18,
+                        onHoverText: { text in
+                            isHoveringIcon = (text != nil)
+                            if let text {
+                                onHoverText(text)
+                            } else if isGroupHovered {
+                                onHoverText(space.isCurrent ? "\(space.title)（当前）" : "点击切换到 \(space.title)")
+                            } else {
+                                onHoverText(nil)
+                            }
+                        },
+                        onTap: {
+                            onSelectApp(app)
+                        }
+                    )
                 }
             }
         }
@@ -149,15 +180,40 @@ private struct CompactSpaceGroup: View {
         .padding(.vertical, 3)
         .background(
             Capsule()
-                .fill(space.isCurrent ? Color.white.opacity(0.18) : Color.white.opacity(0.07))
+                .fill(
+                    space.isCurrent
+                        ? Color.white.opacity(isGroupHovered ? 0.24 : 0.18)
+                        : Color.white.opacity(isGroupHovered ? 0.16 : 0.07)
+                )
         )
         .overlay(
             Capsule()
                 .strokeBorder(
-                    space.isCurrent ? Color.white.opacity(0.40) : Color.white.opacity(0.12),
-                    lineWidth: space.isCurrent ? 0.9 : 0.6
+                    space.isCurrent
+                        ? Color.white.opacity(0.45)
+                        : Color.white.opacity(isGroupHovered ? 0.34 : 0.12),
+                    lineWidth: space.isCurrent ? 0.9 : 0.65
                 )
         )
+        .contentShape(Capsule())
+        .onTapGesture {
+            onSelectSpace()
+        }
+        .onHover { hovering in
+            isGroupHovered = hovering
+            if hovering {
+                NSCursor.pointingHand.push()
+                if !isHoveringIcon {
+                    onHoverText(space.isCurrent ? "\(space.title)（当前）" : "点击切换到 \(space.title)")
+                }
+            } else {
+                NSCursor.pop()
+                if !isHoveringIcon {
+                    onHoverText(nil)
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: isGroupHovered)
     }
 }
 
@@ -165,6 +221,7 @@ private struct AppIconTile: View {
     let app: AppEntry
     let size: CGFloat
     let onHoverText: (String?) -> Void
+    let onTap: () -> Void
     @State private var isHovered = false
 
     var body: some View {
@@ -192,10 +249,14 @@ private struct AppIconTile: View {
             }
         }
         .padding(.trailing, app.windowCount > 1 ? 2 : 0)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onTap()
+        }
         .onHover { hovering in
             isHovered = hovering
             if hovering {
-                onHoverText("\(app.name) · \(app.windowCount) 个窗口")
+                onHoverText("\(app.name) · \(app.windowCount) 个窗口 · 点击跳转")
             } else {
                 onHoverText(nil)
             }

@@ -1,10 +1,11 @@
 import AppKit
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let tracker = SpaceWindowTracker()
     private let detector = MissionControlDetector()
+    private let switcher = SpaceSwitcher()
     private var overlayController: OverlayPanelController?
     private var isEnabled = true
     private var isManualPreview = false
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var positionMenuItem: NSMenuItem?
     private var minimizedMenuItem: NSMenuItem?
     private var launchAtLoginMenuItem: NSMenuItem?
+    private var accessibilityMenuItem: NSMenuItem?
 
     private let positionDefaultsKey = "overlayPosition"
     private let includeMinimizedDefaultsKey = "includeMinimizedWindows"
@@ -32,6 +34,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.position = pos
         } else {
             controller.position = .top
+        }
+        controller.onSelectSpace = { [weak self] space in
+            guard let self else { return }
+            let allSpaces = self.cachedSnapshot
+            self.isManualPreview = false
+            self.previewMenuItem?.title = "手动预览悬浮条"
+            self.detector.markManualExit()
+            self.overlayController?.hide(immediate: true)
+            self.switcher.switchToSpace(space, allSpaces: allSpaces)
+        }
+        controller.onSelectApp = { [weak self] space, app in
+            guard let self else { return }
+            let allSpaces = self.cachedSnapshot
+            self.isManualPreview = false
+            self.previewMenuItem?.title = "手动预览悬浮条"
+            self.detector.markManualExit()
+            self.overlayController?.hide(immediate: true)
+            self.switcher.focusApp(app, in: space, allSpaces: allSpaces)
         }
         overlayController = controller
         setupStatusBar()
@@ -88,8 +108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        menu.delegate = self
 
-        let header = NSMenuItem(title: "Space Manager v0.1", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: "Space Manager v0.2.0", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         menu.addItem(NSMenuItem.separator())
@@ -134,6 +155,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launchItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
         menu.addItem(launchItem)
         self.launchAtLoginMenuItem = launchItem
+
+        let axGranted = switcher.hasAccessibilityPermission
+        let axItem = NSMenuItem(
+            title: axGranted ? "精准切换同名多桌面（已授权）" : "精准切换同名多桌面（授权辅助功能）",
+            action: #selector(requestAccessibility),
+            keyEquivalent: ""
+        )
+        axItem.target = self
+        axItem.state = axGranted ? .on : .off
+        axItem.toolTip = "授权后，同一 App 分布在多个桌面时也能通过原生平滑动画精准切到指定桌面"
+        menu.addItem(axItem)
+        self.accessibilityMenuItem = axItem
+
+        let axHint = NSMenuItem(
+            title: "    开启后可精准区分同一 App 的多个桌面",
+            action: nil,
+            keyEquivalent: ""
+        )
+        axHint.isEnabled = false
+        menu.addItem(axHint)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -205,6 +246,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("SpaceManager: failed to update launch at login: \(error.localizedDescription)")
         }
         launchAtLoginMenuItem?.state = (service.status == .enabled) ? .on : .off
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshAccessibilityMenuItem()
+        launchAtLoginMenuItem?.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
+    }
+
+    private func refreshAccessibilityMenuItem() {
+        let granted = switcher.hasAccessibilityPermission
+        accessibilityMenuItem?.state = granted ? .on : .off
+        accessibilityMenuItem?.title = granted ? "精准切换同名多桌面（已授权）" : "精准切换同名多桌面（授权辅助功能）"
+    }
+
+    @objc private func requestAccessibility() {
+        switcher.requestAccessibilityPermission()
+        if !switcher.hasAccessibilityPermission,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.refreshAccessibilityMenuItem()
+        }
     }
 
     @objc private func quitApp() {
