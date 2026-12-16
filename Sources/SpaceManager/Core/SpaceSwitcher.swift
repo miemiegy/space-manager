@@ -39,11 +39,12 @@ final class SpaceSwitcher {
 
         afterDismissingMissionControl { [weak self] in
             guard let self else { return }
-            if self.hasAccessibilityPermission && delta != 0 {
-                // Smooth native macOS Space slide via Control + Left/Right Arrow
-                self.slideSpaces(delta: delta, completion: nil)
-            } else if let app = exclusiveApp {
+            // Always prefer native exclusive-app activation first (most reliable, smooth macOS slide).
+            if let app = exclusiveApp {
                 self.activateApp(pid: app.pid)
+            } else if self.hasAccessibilityPermission && delta != 0 {
+                // Fallback for Spaces where every app also exists on other Spaces
+                self.slideSpaces(delta: delta, completion: nil)
             } else if let firstApp = space.apps.first {
                 self.activateApp(pid: firstApp.pid)
             }
@@ -88,7 +89,7 @@ final class SpaceSwitcher {
         }
         // 0x7B = Left Arrow, 0x7C = Right Arrow
         let keyCode: CGKeyCode = delta > 0 ? 0x7C : 0x7B
-        let stepInterval: TimeInterval = 0.09
+        let stepInterval: TimeInterval = 0.14
 
         for i in 0..<steps {
             DispatchQueue.main.asyncAfter(deadline: .now() + stepInterval * Double(i)) {
@@ -97,7 +98,7 @@ final class SpaceSwitcher {
         }
 
         if let completion {
-            let totalWait = stepInterval * Double(steps) + 0.16
+            let totalWait = stepInterval * Double(steps) + 0.18
             DispatchQueue.main.asyncAfter(deadline: .now() + totalWait, execute: completion)
         }
     }
@@ -108,8 +109,8 @@ final class SpaceSwitcher {
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
             return
         }
-        keyDown.flags = [.maskControl, .maskSecondaryFn]
-        keyUp.flags = [.maskControl, .maskSecondaryFn]
+        keyDown.flags = .maskControl
+        keyUp.flags = .maskControl
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
     }
@@ -132,15 +133,29 @@ final class SpaceSwitcher {
         if runningApp.isHidden {
             runningApp.unhide()
         }
-        NSApp.yieldActivation(to: runningApp)
-        runningApp.activate()
+        if let bundleURL = runningApp.bundleURL {
+            // NSWorkspace.openApplication works reliably from non-activating menu bar agents on macOS 14+,
+            // triggering macOS's native Space slide and bringing the app to the front.
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            config.hidesOthers = false
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, error in
+                if error != nil {
+                    DispatchQueue.main.async {
+                        runningApp.activate()
+                    }
+                }
+            }
+        } else {
+            runningApp.activate()
+        }
     }
 
-    /// Dismisses Mission Control if open and executes `action` with minimal transition pause.
+    /// Dismisses Mission Control if open and executes `action` after the exit transition settles.
     private func afterDismissingMissionControl(_ action: @escaping () -> Void) {
         if isMissionControlStillVisible() {
             coreDockSendNotificationFn?("com.apple.expose.awake" as CFString, nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: action)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: action)
         } else {
             action()
         }
