@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="Resources/preview.jpg" width="100%" alt="Space Manager Preview in Mission Control" />
+  <img src="Resources/preview.gif" width="85%" alt="Space Manager Demo in Mission Control" />
 </p>
 
 ---

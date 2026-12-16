@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="Resources/preview.jpg" width="100%" alt="Space Manager 调度中心预览效果" />
+  <img src="Resources/preview.gif" width="85%" alt="Space Manager 调度中心演示动画" />
 </p>
 
 ---
