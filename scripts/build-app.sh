@@ -6,11 +6,17 @@ APP_NAME="SpaceManager"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 
-echo "==> Building $APP_NAME (release)..."
-cd "$ROOT_DIR"
-swift build -c release
+ARCH_MODE="${ARCH_MODE:-universal}"
 
-BIN_PATH="$(swift build -c release --show-bin-path)/$APP_NAME"
+echo "==> Building $APP_NAME (release, arch=$ARCH_MODE)..."
+cd "$ROOT_DIR"
+if [ "$ARCH_MODE" = "universal" ]; then
+    swift build -c release --arch arm64 --arch x86_64
+    BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/$APP_NAME"
+else
+    swift build -c release --arch "$ARCH_MODE"
+    BIN_PATH="$(swift build -c release --arch "$ARCH_MODE" --show-bin-path)/$APP_NAME"
+fi
 
 echo "==> Bundling $APP_BUNDLE..."
 rm -rf "$APP_BUNDLE"

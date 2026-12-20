@@ -3,15 +3,15 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="SpaceManager"
-VERSION="${1:-0.1.0}"
-ARCH="$(uname -m)"
+VERSION="${1:-0.2.1}"
+ARCH="${2:-universal}"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 DMG_NAME="$APP_NAME-v$VERSION-macOS-$ARCH.dmg"
 DMG_PATH="$BUILD_DIR/$DMG_NAME"
 STAGING_DIR="$BUILD_DIR/dmg-staging"
 
-"$ROOT_DIR/scripts/build-app.sh"
+ARCH_MODE="$ARCH" "$ROOT_DIR/scripts/build-app.sh"
 
 echo "==> Creating DMG staging directory..."
 rm -rf "$STAGING_DIR" "$DMG_PATH"
