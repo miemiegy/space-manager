@@ -8,6 +8,8 @@ import Foundation
 final class SpaceSwitcher {
     private typealias CoreDockSendNotificationFunc = @convention(c) (CFString, UnsafeMutableRawPointer?) -> Void
     private let coreDockSendNotificationFn: CoreDockSendNotificationFunc?
+    /// Incremented on every user-initiated switch so stale delayed callbacks never fire and fight each other.
+    private var switchGeneration: Int = 0
 
     var hasAccessibilityPermission: Bool {
         AXIsProcessTrusted()
@@ -28,23 +30,31 @@ final class SpaceSwitcher {
 
     /// Switches to `space` with native macOS smooth animation (never causes window overlap).
     func switchToSpace(_ space: SpaceItem, allSpaces: [SpaceItem]) {
+        switchGeneration &+= 1
+        let gen = switchGeneration
+
         if space.isCurrent {
             dismissMissionControlIfNeeded()
             return
         }
 
-        let currentPos = allSpaces.first(where: { $0.isCurrent })?.positionIndex ?? 0
-        let delta = space.positionIndex - currentPos
+        let startSpaceID = allSpaces.first(where: { $0.isCurrent })?.id
         let exclusiveApp = findExclusiveApp(in: space, allSpaces: allSpaces)
 
-        afterDismissingMissionControl { [weak self] in
-            guard let self else { return }
-            // Always prefer native exclusive-app activation first (most reliable, smooth macOS slide).
+        afterDismissingMissionControl(generation: gen) { [weak self] in
+            guard let self, self.switchGeneration == gen else { return }
+            // Prefer native exclusive-app activation first (most reliable, smooth macOS slide).
             if let app = exclusiveApp {
-                self.activateApp(pid: app.pid)
-            } else if self.hasAccessibilityPermission && delta != 0 {
+                self.activateAppWithSlideFallback(
+                    pid: app.pid,
+                    startSpaceID: startSpaceID,
+                    targetSpaceID: space.id,
+                    generation: gen,
+                    refocusAfterSlide: false
+                )
+            } else if self.hasAccessibilityPermission {
                 // Fallback for Spaces where every app also exists on other Spaces
-                self.slideSpaces(delta: delta, completion: nil)
+                self.slideToSpace(targetSpaceID: space.id, generation: gen, completion: nil)
             } else if let firstApp = space.apps.first {
                 self.activateApp(pid: firstApp.pid)
             }
@@ -53,25 +63,36 @@ final class SpaceSwitcher {
 
     /// Switches to `space` and brings `app` to the front with native macOS smooth animation.
     func focusApp(_ app: AppEntry, in space: SpaceItem, allSpaces: [SpaceItem]) {
+        switchGeneration &+= 1
+        let gen = switchGeneration
+
         if space.isCurrent {
-            afterDismissingMissionControl { [weak self] in
-                self?.activateApp(pid: app.pid)
+            afterDismissingMissionControl(generation: gen) { [weak self] in
+                guard let self, self.switchGeneration == gen else { return }
+                self.activateApp(pid: app.pid)
             }
             return
         }
 
-        let currentPos = allSpaces.first(where: { $0.isCurrent })?.positionIndex ?? 0
-        let delta = space.positionIndex - currentPos
+        let startSpaceID = allSpaces.first(where: { $0.isCurrent })?.id
         let isExclusive = isAppExclusive(app, to: space, allSpaces: allSpaces)
 
-        afterDismissingMissionControl { [weak self] in
-            guard let self else { return }
+        afterDismissingMissionControl(generation: gen) { [weak self] in
+            guard let self, self.switchGeneration == gen else { return }
             if isExclusive {
-                // Native macOS app activation slides straight to the app's Space in one smooth animation.
-                self.activateApp(pid: app.pid)
-            } else if self.hasAccessibilityPermission && delta != 0 {
+                // Native macOS app activation slides straight to the app's Space in one smooth animation;
+                // if the app ignores reopen/Space-switch (e.g. Tauri tray apps like Clash Verge), fall back to closed-loop sliding.
+                self.activateAppWithSlideFallback(
+                    pid: app.pid,
+                    startSpaceID: startSpaceID,
+                    targetSpaceID: space.id,
+                    generation: gen,
+                    refocusAfterSlide: true
+                )
+            } else if self.hasAccessibilityPermission {
                 // Same app lives on multiple Spaces: slide to the exact target Space first, then raise it.
-                self.slideSpaces(delta: delta) {
+                self.slideToSpace(targetSpaceID: space.id, generation: gen) { [weak self] in
+                    guard let self, self.switchGeneration == gen else { return }
                     self.activateApp(pid: app.pid)
                 }
             } else {
@@ -80,27 +101,89 @@ final class SpaceSwitcher {
         }
     }
 
-    /// Sends native Control + Left/Right Arrow key events to slide across Spaces smoothly.
-    private func slideSpaces(delta: Int, completion: (() -> Void)?) {
-        let steps = abs(delta)
-        guard steps > 0 else {
+    /// Activates `pid` and verifies after 0.30s whether macOS actually switched to `targetSpaceID`.
+    /// Some tray/Tauri apps (e.g. Clash Verge) intercept reopen without triggering a Space switch;
+    /// in that case, automatically falls back to closed-loop native Control + Arrow sliding.
+    private func activateAppWithSlideFallback(
+        pid: pid_t,
+        startSpaceID: Int?,
+        targetSpaceID: Int,
+        generation gen: Int,
+        refocusAfterSlide: Bool
+    ) {
+        activateApp(pid: pid)
+
+        guard hasAccessibilityPermission else { return }
+
+        // Wait 0.65s so long native multi-Space swooshes (e.g. Desktop 6 -> Desktop 2) fully settle
+        // before deciding that openApplication failed to switch Spaces.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+            guard let self, self.switchGeneration == gen else { return }
+            guard let state = self.currentPrimaryDisplaySpaces() else { return }
+            // Already reached target Space, or macOS already moved away from startSpaceID via native swoosh
+            if state.currentID == targetSpaceID || (startSpaceID != nil && state.currentID != startSpaceID) {
+                return
+            }
+            // Still stuck on the exact starting Space -> fall back to closed-loop sliding
+            self.slideToSpace(targetSpaceID: targetSpaceID, generation: gen) { [weak self] in
+                guard let self, self.switchGeneration == gen else { return }
+                if refocusAfterSlide {
+                    self.activateApp(pid: pid)
+                }
+            }
+        }
+    }
+
+    /// Closed-loop native Control + Left/Right Arrow sliding:
+    /// sends one step at a time and reads the real current Space ID before sending the next step,
+    /// so macOS transition animations never swallow keystrokes or overshoot.
+    private func slideToSpace(
+        targetSpaceID: Int,
+        generation gen: Int,
+        attemptsLeft: Int = 12,
+        completion: (() -> Void)?
+    ) {
+        guard switchGeneration == gen else { return }
+        guard let state = currentPrimaryDisplaySpaces(),
+              let currentPos = state.spaceIDs.firstIndex(of: state.currentID),
+              let targetPos = state.spaceIDs.firstIndex(of: targetSpaceID) else {
             completion?()
             return
         }
+
+        let delta = targetPos - currentPos
+        if delta == 0 || attemptsLeft <= 0 {
+            completion?()
+            return
+        }
+
         // 0x7B = Left Arrow, 0x7C = Right Arrow
         let keyCode: CGKeyCode = delta > 0 ? 0x7C : 0x7B
-        let stepInterval: TimeInterval = 0.14
+        postControlArrow(keyCode: keyCode)
 
-        for i in 0..<steps {
-            DispatchQueue.main.asyncAfter(deadline: .now() + stepInterval * Double(i)) {
-                self.postControlArrow(keyCode: keyCode)
-            }
+        // Wait 0.45s for macOS Space slide animation to fully commit before checking the next step
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, self.switchGeneration == gen else { return }
+            self.slideToSpace(
+                targetSpaceID: targetSpaceID,
+                generation: gen,
+                attemptsLeft: attemptsLeft - 1,
+                completion: completion
+            )
         }
+    }
 
-        if let completion {
-            let totalWait = stepInterval * Double(steps) + 0.18
-            DispatchQueue.main.asyncAfter(deadline: .now() + totalWait, execute: completion)
+    private func currentPrimaryDisplaySpaces() -> (currentID: Int, spaceIDs: [Int])? {
+        let bridge = SkyLightBridge.shared
+        guard let cid = bridge.mainConnectionID(),
+              let display = bridge.copyManagedDisplaySpaces(cid: cid).first,
+              let current = display["Current Space"] as? [String: Any],
+              let currentID = (current["id64"] as? Int) ?? (current["ManagedSpaceID"] as? Int),
+              let spaces = display["Spaces"] as? [[String: Any]] else {
+            return nil
         }
+        let ids = spaces.compactMap { ($0["id64"] as? Int) ?? ($0["ManagedSpaceID"] as? Int) }
+        return (currentID, ids)
     }
 
     private func postControlArrow(keyCode: CGKeyCode) {
@@ -109,8 +192,10 @@ final class SpaceSwitcher {
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
             return
         }
-        keyDown.flags = .maskControl
-        keyUp.flags = .maskControl
+        // macOS SymbolicHotKeys 79/81 expect modifier 0x840000 (maskControl | maskSecondaryFn)
+        let flags: CGEventFlags = [.maskControl, .maskSecondaryFn]
+        keyDown.flags = flags
+        keyUp.flags = flags
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
     }
@@ -133,29 +218,25 @@ final class SpaceSwitcher {
         if runningApp.isHidden {
             runningApp.unhide()
         }
+        // Always call activate() directly first (handles Tauri/Electron apps that ignore openApplication reopen),
+        // then also call openApplication so macOS 14+ cooperative activation triggers Space swoosh reliably.
+        runningApp.activate()
         if let bundleURL = runningApp.bundleURL {
-            // NSWorkspace.openApplication works reliably from non-activating menu bar agents on macOS 14+,
-            // triggering macOS's native Space slide and bringing the app to the front.
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true
             config.hidesOthers = false
-            NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, error in
-                if error != nil {
-                    DispatchQueue.main.async {
-                        runningApp.activate()
-                    }
-                }
-            }
-        } else {
-            runningApp.activate()
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, _ in }
         }
     }
 
     /// Dismisses Mission Control if open and executes `action` after the exit transition settles.
-    private func afterDismissingMissionControl(_ action: @escaping () -> Void) {
+    private func afterDismissingMissionControl(generation gen: Int, _ action: @escaping () -> Void) {
         if isMissionControlStillVisible() {
             coreDockSendNotificationFn?("com.apple.expose.awake" as CFString, nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: action)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                guard let self, self.switchGeneration == gen else { return }
+                action()
+            }
         } else {
             action()
         }
