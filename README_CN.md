@@ -30,7 +30,7 @@
 
 ## 下载
 
-前往 [Releases](https://github.com/miemiegy/space-manager/releases) 下载最新 `.dmg` 安装包。
+前往 [Releases](https://github.com/miemiegy/space-manager/releases) 下载最新通用版 `.dmg` 安装包（支持 Apple Silicon 与 Intel，macOS 14+）。
 
 ## 本地构建
 

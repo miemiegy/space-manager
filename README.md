@@ -30,7 +30,7 @@ Swipe up with three fingers to open macOS Mission Control as usual—**Space Man
 
 ## Download
 
-Download the latest `.dmg` from [Releases](https://github.com/miemiegy/space-manager/releases).
+Download the latest universal `.dmg` (Apple Silicon & Intel, macOS 14+) from [Releases](https://github.com/miemiegy/space-manager/releases).
 
 ## Build from Source
 
