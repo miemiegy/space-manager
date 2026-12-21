@@ -30,14 +30,14 @@ Swipe up with three fingers to open macOS Mission Control as usual—**Space Man
 
 ## Download
 
-Download the latest universal `.dmg` (Apple Silicon & Intel, macOS 14+) from [Releases](https://github.com/miemiegy/space-manager/releases).
+Download the latest universal `.dmg` (Apple Silicon & Intel, macOS 14+) from [Releases](https://github.com/mieyangzai/space-manager/releases).
 
 ## Build from Source
 
 Requires macOS 14+ and Swift 5.10+.
 
 ```bash
-git clone https://github.com/miemiegy/space-manager.git
+git clone https://github.com/mieyangzai/space-manager.git
 cd space-manager
 ./scripts/build-app.sh && open build/SpaceManager.app
 ```

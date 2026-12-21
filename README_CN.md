@@ -30,14 +30,14 @@
 
 ## 下载
 
-前往 [Releases](https://github.com/miemiegy/space-manager/releases) 下载最新通用版 `.dmg` 安装包（支持 Apple Silicon 与 Intel，macOS 14+）。
+前往 [Releases](https://github.com/mieyangzai/space-manager/releases) 下载最新通用版 `.dmg` 安装包（支持 Apple Silicon 与 Intel，macOS 14+）。
 
 ## 本地构建
 
 环境要求：macOS 14+、Swift 5.10+。
 
 ```bash
-git clone https://github.com/miemiegy/space-manager.git
+git clone https://github.com/mieyangzai/space-manager.git
 cd space-manager
 ./scripts/build-app.sh && open build/SpaceManager.app
 ```
