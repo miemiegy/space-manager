@@ -30,11 +30,13 @@
 
 ## 下载
 
-前往 [Releases](https://github.com/mieyangzai/space-manager/releases) 下载最新通用版 `.dmg` 安装包（支持 Apple Silicon 与 Intel，macOS 14+）。
+前往 [Releases](https://github.com/mieyangzai/space-manager/releases) 下载最新通用版 `.dmg` 安装包（支持 Apple Silicon 与 Intel，**macOS 26+**）。
+
+> **说明**：当前发布版本（`v0.2.2`）仅在 **macOS 26+** 上验证可用；**macOS 15 (Sequoia)** 兼容正在 `fix/macos-15-support` 分支测试中，**macOS 14** 尚未实测。
 
 ## 本地构建
 
-环境要求：macOS 14+、Swift 5.10+。
+环境要求：**macOS 26+**、Swift 5.10+。
 
 ```bash
 git clone https://github.com/mieyangzai/space-manager.git
