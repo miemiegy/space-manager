@@ -1,6 +1,6 @@
-# CLAUDE.md — `fix/macos-15-support` 分支说明
+# macOS 15 兼容进展与回归说明（`fix/macos-15-support`）
 
-> 本文档仅供在 **Apple Silicon（macOS 26+）** 机器上接手回归测试与合入发版的 AI/开发者快速同步上下文。
+> 本文档记录本次在 Intel Mac（`macOS 15.8.4`）上的问题定位、修复内容与待办清单，方便后续在 **Apple Silicon（macOS 26+）** 机器上继续回归测试与合入发版。
 
 ## 1. 背景与根因
 
