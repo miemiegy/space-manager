@@ -6,14 +6,70 @@ enum OverlayPosition: String {
     case top
 }
 
+struct AppHitKey: Hashable {
+    let spaceID: Int
+    let appID: String
+}
+
+struct HitTarget: Equatable {
+    let space: SpaceItem
+    let app: AppEntry?
+    let rect: CGRect
+}
+
+struct HitTargetsPreferenceKey: PreferenceKey {
+    static var defaultValue: [HitTarget] = []
+    static func reduce(value: inout [HitTarget], nextValue: () -> [HitTarget]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
 final class OverlayViewModel: ObservableObject {
     @Published var spaces: [SpaceItem] = []
     @Published var hoveredInfo: String? = nil
+    @Published var hoveredSpaceID: Int? = nil
+    @Published var hoveredAppKey: AppHitKey? = nil
     @Published var screenWidth: CGFloat = 1512
     @Published var isPresented: Bool = false
     @Published var position: OverlayPosition = .top
+    var hitTargets: [HitTarget] = []
     var onSelectSpace: ((SpaceItem) -> Void)?
     var onSelectApp: ((SpaceItem, AppEntry) -> Void)?
+
+    func hitTest(overlayPoint: CGPoint) -> HitTarget? {
+        // Prefer specific app icon hit over containing space capsule hit
+        if let appHit = hitTargets.first(where: { $0.app != nil && $0.rect.contains(overlayPoint) }) {
+            return appHit
+        }
+        return hitTargets.first(where: { $0.app == nil && $0.rect.contains(overlayPoint) })
+    }
+
+    func updateHover(at overlayPoint: CGPoint) {
+        if let hit = hitTest(overlayPoint: overlayPoint) {
+            if let app = hit.app {
+                let key = AppHitKey(spaceID: hit.space.id, appID: app.id)
+                let text = "\(app.name) · \(app.windowCount) 个窗口 · 点击跳转"
+                if hoveredAppKey != key { hoveredAppKey = key }
+                if hoveredSpaceID != hit.space.id { hoveredSpaceID = hit.space.id }
+                if hoveredInfo != text { hoveredInfo = text }
+            } else {
+                let text = hit.space.isCurrent ? "\(hit.space.title)（当前）" : "点击切换到 \(hit.space.title)"
+                if hoveredAppKey != nil { hoveredAppKey = nil }
+                if hoveredSpaceID != hit.space.id { hoveredSpaceID = hit.space.id }
+                if hoveredInfo != text { hoveredInfo = text }
+            }
+        } else {
+            if hoveredAppKey != nil { hoveredAppKey = nil }
+            if hoveredSpaceID != nil { hoveredSpaceID = nil }
+            if hoveredInfo != nil { hoveredInfo = nil }
+        }
+    }
+
+    func clearHover() {
+        hoveredAppKey = nil
+        hoveredSpaceID = nil
+        hoveredInfo = nil
+    }
 }
 
 struct DarkVisualEffectBackground: NSViewRepresentable {
@@ -74,6 +130,10 @@ struct SpacesOverlayView: View {
         }
         .padding(.vertical, 1)
         .frame(width: viewModel.screenWidth, height: 72, alignment: isBottom ? .bottom : .top)
+        .coordinateSpace(name: "overlay")
+        .onPreferenceChange(HitTargetsPreferenceKey.self) { targets in
+            viewModel.hitTargets = targets
+        }
         .opacity(viewModel.isPresented ? 1 : 0)
         .offset(y: viewModel.isPresented ? 0 : (isBottom ? 10 : -8))
         .scaleEffect(viewModel.isPresented ? 1.0 : 0.97, anchor: isBottom ? .bottom : .top)
@@ -91,6 +151,8 @@ struct SpacesOverlayView: View {
             ForEach(spaces) { space in
                 CompactSpaceGroup(
                     space: space,
+                    isExternallyHovered: viewModel.hoveredSpaceID == space.id,
+                    hoveredAppKey: viewModel.hoveredAppKey,
                     onHoverText: { info in
                         viewModel.hoveredInfo = info
                     },
@@ -134,11 +196,15 @@ struct SpacesOverlayView: View {
 
 private struct CompactSpaceGroup: View {
     let space: SpaceItem
+    let isExternallyHovered: Bool
+    let hoveredAppKey: AppHitKey?
     let onHoverText: (String?) -> Void
     let onSelectSpace: () -> Void
     let onSelectApp: (AppEntry) -> Void
     @State private var isGroupHovered = false
     @State private var isHoveringIcon = false
+
+    private var effectiveGroupHovered: Bool { isGroupHovered || isExternallyHovered }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -150,15 +216,17 @@ private struct CompactSpaceGroup: View {
                 }
                 Text(space.title)
                     .font(.system(size: 11, weight: space.isCurrent ? .semibold : .medium))
-                    .foregroundColor(space.isCurrent || isGroupHovered ? .white : Color.white.opacity(0.85))
+                    .foregroundColor(space.isCurrent || effectiveGroupHovered ? .white : Color.white.opacity(0.85))
                     .lineLimit(1)
             }
 
             HStack(spacing: 4) {
                 ForEach(space.apps) { app in
                     AppIconTile(
+                        space: space,
                         app: app,
                         size: 18,
+                        isExternallyHovered: hoveredAppKey == AppHitKey(spaceID: space.id, appID: app.id),
                         onHoverText: { text in
                             isHoveringIcon = (text != nil)
                             if let text {
@@ -182,8 +250,8 @@ private struct CompactSpaceGroup: View {
             Capsule()
                 .fill(
                     space.isCurrent
-                        ? Color.white.opacity(isGroupHovered ? 0.24 : 0.18)
-                        : Color.white.opacity(isGroupHovered ? 0.16 : 0.07)
+                        ? Color.white.opacity(effectiveGroupHovered ? 0.24 : 0.18)
+                        : Color.white.opacity(effectiveGroupHovered ? 0.16 : 0.07)
                 )
         )
         .overlay(
@@ -191,9 +259,17 @@ private struct CompactSpaceGroup: View {
                 .strokeBorder(
                     space.isCurrent
                         ? Color.white.opacity(0.45)
-                        : Color.white.opacity(isGroupHovered ? 0.34 : 0.12),
+                        : Color.white.opacity(effectiveGroupHovered ? 0.34 : 0.12),
                     lineWidth: space.isCurrent ? 0.9 : 0.65
                 )
+        )
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: HitTargetsPreferenceKey.self,
+                    value: [HitTarget(space: space, app: nil, rect: geo.frame(in: .named("overlay")))]
+                )
+            }
         )
         .contentShape(Capsule())
         .onTapGesture {
@@ -213,16 +289,20 @@ private struct CompactSpaceGroup: View {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.12), value: isGroupHovered)
+        .animation(.easeOut(duration: 0.12), value: effectiveGroupHovered)
     }
 }
 
 private struct AppIconTile: View {
+    let space: SpaceItem
     let app: AppEntry
     let size: CGFloat
+    let isExternallyHovered: Bool
     let onHoverText: (String?) -> Void
     let onTap: () -> Void
     @State private var isHovered = false
+
+    private var effectiveHovered: Bool { isHovered || isExternallyHovered }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -231,8 +311,8 @@ private struct AppIconTile: View {
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
-                .scaleEffect(isHovered ? 1.24 : 1.0)
-                .animation(.spring(response: 0.18, dampingFraction: 0.72), value: isHovered)
+                .scaleEffect(effectiveHovered ? 1.24 : 1.0)
+                .animation(.spring(response: 0.18, dampingFraction: 0.72), value: effectiveHovered)
 
             if app.windowCount > 1 {
                 Text("\(app.windowCount)")
@@ -249,6 +329,14 @@ private struct AppIconTile: View {
             }
         }
         .padding(.trailing, app.windowCount > 1 ? 2 : 0)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: HitTargetsPreferenceKey.self,
+                    value: [HitTarget(space: space, app: app, rect: geo.frame(in: .named("overlay")))]
+                )
+            }
+        )
         .contentShape(Rectangle())
         .onTapGesture {
             onTap()

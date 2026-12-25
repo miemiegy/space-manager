@@ -233,7 +233,7 @@ final class SpaceSwitcher {
     private func afterDismissingMissionControl(generation gen: Int, _ action: @escaping () -> Void) {
         if isMissionControlStillVisible() {
             coreDockSendNotificationFn?("com.apple.expose.awake" as CFString, nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 guard let self, self.switchGeneration == gen else { return }
                 action()
             }
@@ -248,24 +248,6 @@ final class SpaceSwitcher {
     }
 
     private func isMissionControlStillVisible() -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
-            return false
-        }
-        let screens = NSScreen.screens
-        for win in list {
-            guard let owner = win[kCGWindowOwnerName as String] as? String, owner == "WindowManager" else {
-                continue
-            }
-            let layer = (win[kCGWindowLayer as String] as? Int) ?? -999
-            if layer == 14,
-               let bounds = win[kCGWindowBounds as String] as? [String: Any],
-               let w = bounds["Width"] as? Double,
-               let h = bounds["Height"] as? Double,
-               h >= 20 && h <= 260,
-               screens.contains(where: { w >= Double($0.frame.width) - 2 }) {
-                return true
-            }
-        }
-        return false
+        MissionControlDetector.inspectWindowState().isMissionControlActive
     }
 }

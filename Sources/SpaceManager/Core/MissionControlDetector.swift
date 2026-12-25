@@ -2,11 +2,123 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// Detects Mission Control entry/exit with zero false positives by observing macOS WindowManager's
-/// dedicated `Spaces Bar` (layer 14) and `ExposeShieldWindow` (layer 19) windows.
+/// Snapshot of macOS Mission Control window indicators across OS versions.
+struct MissionControlWindowState {
+    let isMissionControlActive: Bool
+    let hasExposeShield: Bool
+    let spacesBarHeight: CGFloat?
+}
+
+/// Detects Mission Control entry/exit with zero false positives across macOS versions:
+/// - macOS 26/27+: `WindowManager` `Spaces Bar` (layer 14) and `ExposeShieldWindow` (layer 19)
+/// - macOS 14/15:  `com.apple.dock` (matched by PID, locale-independent) having >= 2 fullscreen
+///                 layer-20 windows alongside a fullscreen layer-18 window on the same display.
 final class MissionControlDetector {
     /// Callback receives (isInMissionControl, detectedSpacesBarHeight)
     var onStateChange: ((Bool, CGFloat?) -> Void)?
+
+    private static var cachedDockPID: pid_t?
+
+    private static func currentDockPID() -> pid_t? {
+        if let pid = cachedDockPID, kill(pid, 0) == 0 {
+            return pid
+        }
+        let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
+        cachedDockPID = pid
+        return pid
+    }
+
+    static func inspectWindowState() -> MissionControlWindowState {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+            return MissionControlWindowState(isMissionControlActive: false, hasExposeShield: false, spacesBarHeight: nil)
+        }
+
+        let screens = NSScreen.screens
+        let primaryHeight = screens.first(where: { $0.frame.origin == .zero })?.frame.height ?? screens.first?.frame.height ?? 0
+        let dockPID = currentDockPID()
+
+        var hasWindowManagerSpacesBar = false
+        var hasWindowManagerShield = false
+        var spacesBarHeight: CGFloat? = nil
+
+        var dockLayer20Counts: [Int: Int] = [:]
+        var dockLayer0Counts: [Int: Int] = [:]
+        var dockLayer18Screens: Set<Int> = []
+
+        for win in list {
+            let layer = (win[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -999
+            guard let bounds = win[kCGWindowBounds as String] as? [String: Any],
+                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
+                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+                  let w = (bounds["Width"] as? NSNumber)?.doubleValue,
+                  let h = (bounds["Height"] as? NSNumber)?.doubleValue else {
+                continue
+            }
+
+            // Do NOT rely on kCGWindowName (hidden without Screen Recording permission).
+            if let owner = win[kCGWindowOwnerName as String] as? String, owner == "WindowManager" {
+                if layer == 14 {
+                    let matchesWidth = screens.contains { w >= Double($0.frame.width) - 2 }
+                    if matchesWidth && h >= 20 && h <= 260 {
+                        hasWindowManagerSpacesBar = true
+                        spacesBarHeight = CGFloat(h)
+                    }
+                } else if layer == 19 {
+                    let matchesFullScreen = screens.contains {
+                        w >= Double($0.frame.width) - 2 && h >= Double($0.frame.height) - 2
+                    }
+                    if matchesFullScreen {
+                        hasWindowManagerShield = true
+                    }
+                }
+                continue
+            }
+
+            // macOS 14/15 fallback: match com.apple.dock by PID (avoids localized owner names like "程序坞").
+            // Empirical fingerprint on macOS 15.8.4 (Sequoia):
+            //   Launchpad:       1x layer 27
+            //   Show Desktop:    1x layer 18
+            //   App Expose:      1x layer 20 + 1x layer 18
+            //   Mission Control (on entry/idle):   >= 2x fullscreen layer 20 + 1x layer 18
+            //   Mission Control (on mouse move):   1x fullscreen layer 20 demotes to layer 0
+            //                                      (1x layer 20 + 1x layer 0 + 1x layer 18)
+            if let dockPID,
+               let winPID = (win[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+               winPID == dockPID,
+               (layer == 20 || layer == 18 || layer == 0) {
+                guard let screenIndex = screens.firstIndex(where: { screen in
+                    let screenQuartzX = Double(screen.frame.minX)
+                    let screenQuartzY = Double(primaryHeight - screen.frame.maxY)
+                    return abs(x - screenQuartzX) <= 2 &&
+                        abs(y - screenQuartzY) <= 2 &&
+                        abs(w - Double(screen.frame.width)) <= 2 &&
+                        abs(h - Double(screen.frame.height)) <= 2
+                }) else {
+                    continue
+                }
+                if layer == 20 {
+                    dockLayer20Counts[screenIndex, default: 0] += 1
+                } else if layer == 0 {
+                    dockLayer0Counts[screenIndex, default: 0] += 1
+                } else {
+                    dockLayer18Screens.insert(screenIndex)
+                }
+            }
+        }
+
+        let hasDockMissionControl = dockLayer18Screens.contains { screenIndex in
+            let l20 = dockLayer20Counts[screenIndex] ?? 0
+            let l0 = dockLayer0Counts[screenIndex] ?? 0
+            return l20 >= 1 && (l20 + l0) >= 2
+        }
+        let hasDockExposeShield = !dockLayer18Screens.isEmpty
+
+        return MissionControlWindowState(
+            isMissionControlActive: hasWindowManagerSpacesBar || hasDockMissionControl,
+            hasExposeShield: hasWindowManagerShield || hasDockExposeShield,
+            spacesBarHeight: hasWindowManagerSpacesBar ? spacesBarHeight : nil
+        )
+    }
 
     private var timer: DispatchSourceTimer?
     private var isInMissionControl = false
@@ -99,42 +211,10 @@ final class MissionControlDetector {
     }
 
     private func poll() {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
-            return
-        }
-
-        let screens = NSScreen.screens
-        var hasSpacesBar = false
-        var hasExposeShield = false
-        var spacesBarHeight: CGFloat? = nil
-
-        for win in list {
-            guard let owner = win[kCGWindowOwnerName as String] as? String, owner == "WindowManager" else {
-                continue
-            }
-            let layer = (win[kCGWindowLayer as String] as? Int) ?? -999
-            guard let bounds = win[kCGWindowBounds as String] as? [String: Any],
-                  let w = bounds["Width"] as? Double,
-                  let h = bounds["Height"] as? Double else {
-                continue
-            }
-
-            // Do NOT rely on kCGWindowName (hidden without Screen Recording permission).
-            if layer == 14 {
-                let matchesWidth = screens.contains { w >= Double($0.frame.width) - 2 }
-                if matchesWidth && h >= 20 && h <= 260 {
-                    hasSpacesBar = true
-                    spacesBarHeight = CGFloat(h)
-                }
-            } else if layer == 19 {
-                let matchesFullScreen = screens.contains {
-                    w >= Double($0.frame.width) - 2 && h >= Double($0.frame.height) - 2
-                }
-                if matchesFullScreen {
-                    hasExposeShield = true
-                }
-            }
-        }
+        let state = Self.inspectWindowState()
+        let hasSpacesBar = state.isMissionControlActive
+        let hasExposeShield = state.hasExposeShield
+        let spacesBarHeight = state.spacesBarHeight
 
         let shieldJustAppeared = !lastHasExposeShield && hasExposeShield
         lastHasExposeShield = hasExposeShield
